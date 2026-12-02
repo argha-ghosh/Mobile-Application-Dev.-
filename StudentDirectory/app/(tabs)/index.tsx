@@ -8,6 +8,7 @@ import React, {
   useState,
 } from "react";
 import {
+  ActivityIndicator,
   Alert,
   FlatList,
   Platform,
@@ -31,7 +32,7 @@ import { useDebounce } from "@/hooks/use-debounce";
 const DEBOUNCE_DELAY = 300;
 
 export default function HomeScreen() {
-  const { students, dispatch } = useStudents();
+  const { students, dispatch, isLoading } = useStudents();
 
   const [query, setQuery] = useState<string>("");
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
@@ -100,6 +101,15 @@ export default function HomeScreen() {
       );
     }
   };
+
+  // ── Loading guard: prevent flashing the default list before saved data loads
+  if (isLoading) {
+    return (
+      <View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
+        <ActivityIndicator size="large" color="#0D9488" />
+      </View>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.container}>
