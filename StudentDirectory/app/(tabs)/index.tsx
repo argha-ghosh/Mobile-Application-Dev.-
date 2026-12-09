@@ -1,12 +1,4 @@
-// app/(tabs)/index.tsx
-
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -20,58 +12,83 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
-
 import SearchBar from "@/components/search-bar";
 import StudentItem from "@/components/student-item";
 import StudentDetail from "@/components/student-detail";
 import { Student } from "@/data/students";
 import { useStudents } from "@/context/students-context";
 import { useDebounce } from "@/hooks/use-debounce";
+import { api } from "@/services/api";
 
-// Feature 2: debounce delay is defined once here so it is easy to adjust.
 const DEBOUNCE_DELAY = 300;
 
 export default function HomeScreen() {
-  const { students, dispatch, isLoading } = useStudents();
+  // Feature 3: also read error from context
+  const { students, dispatch, isLoading, error } = useStudents();
 
   const [query, setQuery] = useState<string>("");
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
 
-  // ── useRef: hold a stable reference to the TextInput so we can call .focus()
-  // without causing a re-render. TextInput is imported only for the type.
+  // Feature 3: filtered list comes from the server, not useMemo
+  const [filtered, setFiltered] = useState<Student[]>(students);
+  const [isSearching, setIsSearching] = useState(false);
+
   const searchRef = useRef<TextInput>(null);
 
-  // ── Focus the search bar ~300 ms after mount (lets tab animation finish)
+  // Focus search bar after mount
   useEffect(() => {
     const timer = setTimeout(() => {
       searchRef.current?.focus();
     }, 300);
     return () => clearTimeout(timer);
-  }, []); // [] — run once on mount only
+  }, []);
 
-  // ── useDebounce: delay the filter value until the user pauses typing
-  // Feature 2: pass DEBOUNCE_DELAY (also forwarded as prop to SearchBar)
   const debouncedQuery = useDebounce(query, DEBOUNCE_DELAY);
 
-  // ── useMemo: only recomputes when students or debouncedQuery change.
-  // Tapping a student (setSelectedStudent) does NOT re-run this.
-  const filtered = useMemo(() => {
-    return students.filter(
-      (s) =>
-        s.name.toLowerCase().includes(debouncedQuery.toLowerCase()) ||
-        s.department.toLowerCase().includes(debouncedQuery.toLowerCase())
-    );
-  }, [students, debouncedQuery]);
+  // Feature 3: re-fetch from server whenever the debounced query changes,
+  // sending it as a ?q= parameter.  When q is empty the server returns
+  // the full list (same as the initial load).
+  useEffect(() => {
+    let cancelled = false;
+    setIsSearching(true);
 
-  // ── Auto-deselect if the selected student gets removed from the list
+    api
+      .get<Student[]>("/students", {
+        params: { q: debouncedQuery },
+      })
+      .then(({ data }) => {
+        if (!cancelled) setFiltered(data);
+      })
+      .catch(() => {
+        // If the search request fails, fall back to the in-context list
+        if (!cancelled) setFiltered(students);
+      })
+      .finally(() => {
+        if (!cancelled) setIsSearching(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [debouncedQuery]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Keep filtered in sync when the full student list changes (e.g. after add/remove)
+  // by re-running the query effect — achieved by also tracking students changes
+  // via a separate sync effect.
+  useEffect(() => {
+    if (!isLoading) {
+      // Re-trigger the search with the current query
+      setFiltered(students); // immediate optimistic update
+    }
+  }, [students, isLoading]);
+
+  // Auto-deselect if the selected student is removed
   useEffect(() => {
     if (selectedStudent && !students.find((s) => s.id === selectedStudent.id)) {
       setSelectedStudent(null);
     }
   }, [students, selectedStudent]);
 
-  // ── useCallback: stable function reference — setSelectedStudent setter is
-  // guaranteed stable by React, so the empty dep array [] is correct.
   const handleSelect = useCallback((student: Student) => {
     setSelectedStudent((prev) =>
       prev?.id === student.id ? null : student
@@ -83,9 +100,7 @@ export default function HomeScreen() {
       const confirmed = window.confirm(
         "Reset Directory\n\nThis will remove all added students and restore the original list."
       );
-      if (confirmed) {
-        dispatch({ type: "RESET" });
-      }
+      if (confirmed) dispatch({ type: "RESET" });
     } else {
       Alert.alert(
         "Reset Directory",
@@ -102,15 +117,42 @@ export default function HomeScreen() {
     }
   };
 
-  // ── Loading guard: prevent flashing the default list before saved data loads
+  // ── Loading state: waiting for the server ────────────────────────────────
   if (isLoading) {
     return (
       <View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
         <ActivityIndicator size="large" color="#0D9488" />
+        <Text style={{ marginTop: 12, color: "#64748B" }}>
+          Loading students...
+        </Text>
       </View>
     );
   }
 
+  // ── Error state: the server is unreachable or crashed ────────────────────
+  if (error) {
+    return (
+      <View
+        style={{
+          flex: 1,
+          justifyContent: "center",
+          alignItems: "center",
+          padding: 24,
+        }}
+      >
+        <Text style={{ fontSize: 18, fontWeight: "bold", color: "#EF4444" }}>
+          Connection Error
+        </Text>
+        <Text
+          style={{ color: "#64748B", marginTop: 8, textAlign: "center" }}
+        >
+          {error}
+        </Text>
+      </View>
+    );
+  }
+
+  // ── Normal state ─────────────────────────────────────────────────────────
   return (
     <SafeAreaView style={styles.container}>
       {/* Title bar */}
@@ -131,13 +173,21 @@ export default function HomeScreen() {
         </View>
       </View>
 
-      {/* SearchBar now accepts a ref (forwardRef) and an optional debounceDelay prop */}
       <SearchBar
         ref={searchRef}
         value={query}
         onChangeText={setQuery}
         debounceDelay={DEBOUNCE_DELAY}
       />
+
+      {/* Subtle indicator while a search request is in-flight */}
+      {isSearching && (
+        <ActivityIndicator
+          size="small"
+          color="#0D9488"
+          style={{ marginVertical: 4 }}
+        />
+      )}
 
       <View style={styles.listContainer}>
         <FlatList

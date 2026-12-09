@@ -33,6 +33,8 @@ const SearchBar = forwardRef<TextInput, SearchBarProps>(
   )
 );
 
+SearchBar.displayName = "SearchBar";
+
 export default SearchBar;
 
 const styles = StyleSheet.create({

@@ -20,6 +20,8 @@ import { router } from "expo-router";
 import FormField from "./form-field";
 import { Student } from "../data/students";
 import { useStudents } from "@/context/students-context";
+import { api } from "../services/api";
+import { showAlert } from "../services/alert";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -149,17 +151,16 @@ export default function AddStudentForm() {
     formData.name.length > 0 &&
     formData.studentId.length > 0;
 
-  // ── Section 7: Fake async submit useEffect with cleanup ──────────────────
-  // Runs only when submitTrigger flips to true.
-  // The cleanup function cancels the timeout if the user navigates away
-  // before the 1.5 s delay finishes — prevents "state update on unmounted
-  // component" warnings and duplicate submissions.
+  // ── Submit effect ─────────────────────────────────────────────────────────
+  // POSTs the new student to the server, then dispatches the
+  // student the server sends back (it has the server-assigned id).
   useEffect(() => {
     if (!submitTrigger) return;
 
-    const timeoutId = setTimeout(() => {
-      const newStudent: Student = {
-        id: Date.now().toString(),
+    let cancelled = false; // set by the cleanup if the screen unmounts
+
+    api
+      .post<Student>("/students", {
         name: formData.name.trim(),
         studentId: formData.studentId.trim(),
         department: formData.department.trim(),
@@ -168,20 +169,26 @@ export default function AddStudentForm() {
           .split(",")
           .map((s) => s.trim())
           .filter((s) => s.length > 0),
-        avatarUrl: "https://i.pravatar.cc/150?u=" + Date.now(),
-      };
+      })
+      .then(({ data }) => {
+        if (cancelled) return;
+        // data is the student the server created, including its server-assigned id
+        dispatch({ type: "ADD_STUDENT", payload: data });
+        router.back();
+      })
+      .catch(() => {
+        if (!cancelled)
+          showAlert("Error", "Could not save student. Is the server running?");
+      })
+      .finally(() => {
+        if (cancelled) return;
+        setIsSubmitting(false);
+        setSubmitTrigger(false);
+      });
 
-      // Lift state up — dispatch ADD_STUDENT so the directory list updates
-      dispatch({ type: "ADD_STUDENT", payload: newStudent });
-
-      setIsSubmitting(false);
-      setSubmitTrigger(false);
-      router.back();
-    }, 1500);
-
-    // Cleanup: cancel the timeout when the component unmounts
+    // Cleanup: ignore the response if the user navigates away first
     return () => {
-      clearTimeout(timeoutId);
+      cancelled = true;
     };
   }, [submitTrigger]); // eslint-disable-line react-hooks/exhaustive-deps
 

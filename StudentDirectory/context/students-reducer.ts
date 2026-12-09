@@ -6,6 +6,7 @@ export type StudentsState = Student[];
 export type StudentsAction =
     | { type: "ADD_STUDENT"; payload: Student }
     | { type: "REMOVE_STUDENT"; payload: string }
+    | { type: "UPDATE_STUDENT"; payload: Student }
     | { type: "RESET" }
     | { type: "LOAD"; payload: Student[] };
 
@@ -20,6 +21,11 @@ export function studentsReducer(
         case "REMOVE_STUDENT":
             return state.filter(
                 (student) => student.id !== action.payload
+            );
+
+        case "UPDATE_STUDENT":
+            return state.map((student) =>
+                student.id === action.payload.id ? action.payload : student
             );
 
         case "RESET":
