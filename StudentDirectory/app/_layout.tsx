@@ -19,6 +19,15 @@ export default function RootLayout() {
         <Stack>
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Modal' }} />
+          <Stack.Screen
+            name="scan-id"
+            options={{
+              presentation: "modal",
+              headerTitle: "Scan Student ID",
+              headerStyle: { backgroundColor: "#0D1F4E" },
+              headerTintColor: "#FFFFFF",
+            }}
+          />
         </Stack>
         <StatusBar style="auto" />
       </ThemeProvider>

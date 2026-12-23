@@ -8,6 +8,9 @@ export interface Student {
     bio: string;
     skills: string[];
     avatarUrl: string;
+    location?: string;       // e.g. "Dhaka, Bangladesh"
+    latitude?: number;       // GPS latitude
+    longitude?: number;      // GPS longitude
 }
 
 export const STUDENTS: Student[] = [

@@ -7,21 +7,30 @@
 //   • Section 6: Touched state & submitAttempted for smart error visibility
 //   • Section 7: Fake async submit with cleanup
 //   • Section 8: Submit button + dispatch to context
+//
+// Week 9 Lab additions:
+//   • PhotoCapture component (camera + gallery)
+//   • LocationField component (GPS → city + coordinates)
+//   • Feature 2: Scan ID button opens QR scanner, reads result on focus
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  View,
 } from "react-native";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import FormField from "./form-field";
+import PhotoCapture from "./photo-capture";
+import LocationField, { LocationValue } from "./location-field";
 import { Student } from "../data/students";
 import { useStudents } from "@/context/students-context";
 import { api } from "../services/api";
 import { showAlert } from "../services/alert";
+import { consumeScanResult } from "../app/scan-id";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -89,8 +98,6 @@ export default function AddStudentForm() {
   const { dispatch } = useStudents();
 
   // ── Section 3: Combined state for all 5 text fields ──────────────────────
-  // All fields live together so we can pass "the whole form" to validateForm
-  // and reset everything in a single setFormData call.
   const [formData, setFormData] = useState<FormData>({
     name: "",
     studentId: "",
@@ -99,26 +106,37 @@ export default function AddStudentForm() {
     skillsText: "",
   });
 
+  // Week 9 — photo and location state
+  const [photo, setPhoto] = useState<string | null>(null);
+  const [location, setLocation] = useState<LocationValue>({
+    label: "",
+    latitude: null,
+    longitude: null,
+  });
+
   // Separate state — unrelated to form field values
   const [errors, setErrors] = useState<FormErrors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // ── Section 6: Touched & submitAttempted state ────────────────────────────
-  // touched tracks which fields the user has blurred (tapped away from).
-  // submitAttempted reveals all remaining errors when the user presses Submit
-  // on fields they never touched.
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [submitAttempted, setSubmitAttempted] = useState(false);
 
   // ── Section 7: Submit trigger state ──────────────────────────────────────
-  // Boolean flag used purely to trigger the submit useEffect.
-  // Keeping it separate from isSubmitting means the effect fires only when
-  // the user explicitly presses Submit, not on every isSubmitting toggle.
   const [submitTrigger, setSubmitTrigger] = useState(false);
 
+  // ── Feature 2: pick up QR scan result when this screen regains focus ─────
+  useFocusEffect(
+    useCallback(() => {
+      const scanned = consumeScanResult();
+      if (scanned) {
+        setFormData((prev) => ({ ...prev, studentId: scanned }));
+        setTouched((prev) => ({ ...prev, studentId: true }));
+      }
+    }, [])
+  );
+
   // ── Generic field updater ─────────────────────────────────────────────────
-  // keyof FormData = 'name' | 'studentId' | 'department' | 'bio' | 'skillsText'
-  // This one function handles all 5 fields; passing an invalid key is a TS error.
   const updateField = (field: keyof FormData, value: string) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
   };
@@ -169,6 +187,10 @@ export default function AddStudentForm() {
           .split(",")
           .map((s) => s.trim())
           .filter((s) => s.length > 0),
+        avatarUrl: photo ?? undefined,
+        location: location.label || undefined,
+        ...(location.latitude !== null && { latitude: location.latitude }),
+        ...(location.longitude !== null && { longitude: location.longitude }),
       })
       .then(({ data }) => {
         if (cancelled) return;
@@ -218,6 +240,9 @@ export default function AddStudentForm() {
         Fill in your details below to add yourself to StudentDirectory.
       </Text>
 
+      {/* Week 9 — profile photo (camera + library) */}
+      <PhotoCapture value={photo} onChange={setPhoto} />
+
       {/* Section 4 + Section 6.3 — each field passes onBlur and getFieldError */}
 
       <FormField
@@ -229,15 +254,26 @@ export default function AddStudentForm() {
         error={getFieldError("name")}
       />
 
-      <FormField
-        label="Student ID"
-        value={formData.studentId}
-        onChangeText={(text) => updateField("studentId", text)}
-        onBlur={() => markTouched("studentId")}
-        placeholder="e.g. 22-12345-1"
-        autoCapitalize="none"
-        error={getFieldError("studentId")}
-      />
+      {/* Student ID field + Feature 2: Scan ID button */}
+      <View style={styles.scanRow}>
+        <View style={styles.scanFieldWrapper}>
+          <FormField
+            label="Student ID"
+            value={formData.studentId}
+            onChangeText={(text) => updateField("studentId", text)}
+            onBlur={() => markTouched("studentId")}
+            placeholder="e.g. 22-12345-1"
+            autoCapitalize="none"
+            error={getFieldError("studentId")}
+          />
+        </View>
+        <Pressable
+          style={styles.scanButton}
+          onPress={() => router.push("/scan-id" as any)}
+        >
+          <Text style={styles.scanButtonText}>Scan ID</Text>
+        </Pressable>
+      </View>
 
       <FormField
         label="Department"
@@ -247,6 +283,9 @@ export default function AddStudentForm() {
         placeholder="e.g. Computer Science"
         error={getFieldError("department")}
       />
+
+      {/* Week 9 — location (GPS → city + coordinates) */}
+      <LocationField value={location} onChange={setLocation} />
 
       <FormField
         label="Bio"
@@ -309,6 +348,28 @@ const styles = StyleSheet.create({
     color: "#64748B",
     marginBottom: 24,
     lineHeight: 19,
+  },
+  // Feature 2 — row that holds the Student ID field + Scan ID button
+  scanRow: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    gap: 8,
+  },
+  scanFieldWrapper: {
+    flex: 1,
+  },
+  scanButton: {
+    backgroundColor: "#1D4ED8",
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 10,
+    marginBottom: 16, // aligns with the bottom of a typical FormField
+    alignItems: "center",
+  },
+  scanButtonText: {
+    color: "#FFFFFF",
+    fontWeight: "700",
+    fontSize: 13,
   },
   button: {
     backgroundColor: "#0D9488",

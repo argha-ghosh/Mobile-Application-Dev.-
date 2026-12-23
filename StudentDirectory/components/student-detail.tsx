@@ -12,6 +12,7 @@ import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Linking,
   Platform,
   ScrollView,
   StyleSheet,
@@ -115,6 +116,23 @@ export default function StudentDetail({ student: initialStudent }: StudentDetail
     >
       <Text style={styles.name}>{student.name}</Text>
       <Text style={styles.department}>{student.department}</Text>
+      {student.location ? (
+        <View style={styles.locationRow}>
+          <Text style={styles.location}>📍 {student.location}</Text>
+          {student.latitude !== undefined && student.longitude !== undefined && (
+            <TouchableOpacity
+              style={styles.mapsButton}
+              onPress={() =>
+                Linking.openURL(
+                  `https://www.google.com/maps/search/?api=1&query=${student.latitude},${student.longitude}`
+                )
+              }
+            >
+              <Text style={styles.mapsButtonText}>Open in Maps</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      ) : null}
       <Text style={styles.idBadge}>ID: {student.studentId}</Text>
 
       {fetchError && (
@@ -218,6 +236,30 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: "#0D9488",
     marginBottom: 6,
+  },
+  locationRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: 8,
+    marginBottom: 6,
+  },
+  location: {
+    fontSize: 13,
+    color: "#64748B",
+  },
+  mapsButton: {
+    backgroundColor: "#EFF6FF",
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: "#BFDBFE",
+  },
+  mapsButtonText: {
+    fontSize: 11,
+    color: "#1D4ED8",
+    fontWeight: "600",
   },
   idBadge: {
     fontSize: 11,
